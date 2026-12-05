@@ -92,36 +92,57 @@ func findPackage(arg string) (*tap.Tap, tap.Package, error) {
 }
 
 func runInstall(t *tap.Tap, pkg tap.Package) error {
-	items, err := tap.Convention{}.Items(pkg)
+	pkgs, err := t.Expand(pkg)
 	if err != nil {
 		return err
-	}
-	if len(items) == 0 {
-		return fmt.Errorf("package %s has nothing to install", pkg.ID())
 	}
 	root, err := os.Getwd()
 	if err != nil {
 		return err
 	}
-	plan, err := install.Build(pkg, t.Commit, items, root)
-	if err != nil {
-		return err
+	var plans []*install.Plan
+	todo := 0
+	for _, p := range pkgs {
+		items, err := tap.Convention{}.Items(p)
+		if err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			continue
+		}
+		plan, err := install.Build(p, t.Commit, items, root)
+		if err != nil {
+			return err
+		}
+		plans = append(plans, plan)
 	}
-	short := plan.Commit
+	if len(plans) == 0 {
+		return fmt.Errorf("package %s has nothing to install", pkg.ID())
+	}
+	short := t.Commit
 	if len(short) > 7 {
 		short = short[:7]
 	}
-	fmt.Printf("install plan: %s @ %s\n", pkg.ID(), short)
-	todo := 0
-	for _, s := range plan.Steps {
-		fmt.Printf("  %-9s %s\n", s.Action, s.Item.Dest)
-		if s.Action != install.Skip {
-			todo++
+	for _, plan := range plans {
+		fmt.Printf("install plan: %s @ %s\n", plan.Package.ID(), short)
+		for _, s := range plan.Steps {
+			fmt.Printf("  %-9s %s\n", s.Action, s.Item.Dest)
+			if s.Action != install.Skip {
+				todo++
+			}
 		}
+	}
+	record := func() error {
+		for _, plan := range plans {
+			if err := install.Record(root, t, plan); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	if todo == 0 {
 		fmt.Println("nothing to do")
-		return install.Record(root, t, plan)
+		return record()
 	}
 	if !addYes {
 		ok, err := ui.Confirm(fmt.Sprintf("Write %d files?", todo))
@@ -133,11 +154,15 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 			return nil
 		}
 	}
-	n, err := install.Apply(plan, root)
-	if err != nil {
-		return err
+	n := 0
+	for _, plan := range plans {
+		written, err := install.Apply(plan, root)
+		if err != nil {
+			return err
+		}
+		n += written
 	}
-	if err := install.Record(root, t, plan); err != nil {
+	if err := record(); err != nil {
 		return err
 	}
 	fmt.Printf("installed %s (%d files)\n", pkg.ID(), n)

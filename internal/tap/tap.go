@@ -161,6 +161,49 @@ func Installed() ([]*Tap, error) {
 	return taps, nil
 }
 
+// Expand returns pkg plus its transitive `requires` (a plain-text file of
+// package names in the package folder), dependencies first. Replaced by
+// package.yaml requires: later.
+func (t *Tap) Expand(pkg Package) ([]Package, error) {
+	var out []Package
+	seen := map[string]bool{}
+	var walk func(p Package) error
+	walk = func(p Package) error {
+		if seen[p.Name] {
+			return nil
+		}
+		seen[p.Name] = true
+		if b, err := os.ReadFile(filepath.Join(p.Dir, "requires")); err == nil {
+			for _, name := range strings.Fields(string(b)) {
+				dep, err := t.Package(name)
+				if err != nil {
+					return fmt.Errorf("package %s requires %q: %w", p.Name, name, err)
+				}
+				if err := walk(dep); err != nil {
+					return err
+				}
+			}
+		}
+		out = append(out, p)
+		return nil
+	}
+	err := walk(pkg)
+	return out, err
+}
+
+func (t *Tap) Package(name string) (Package, error) {
+	pkgs, err := t.Packages()
+	if err != nil {
+		return Package{}, err
+	}
+	for _, p := range pkgs {
+		if p.Name == name {
+			return p, nil
+		}
+	}
+	return Package{}, fmt.Errorf("no package %q in tap %s", name, t.Name)
+}
+
 func (t *Tap) Packages() ([]Package, error) {
 	entries, err := os.ReadDir(filepath.Join(t.Dir, "packages"))
 	if err != nil {
