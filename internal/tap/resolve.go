@@ -15,6 +15,7 @@ type Item struct {
 	Append  bool
 	Content []byte // overrides Source when set
 	Base    []byte // content at the last-installed commit; enables 3-way merge
+	Kind    string // "hooks", "workflows", "files" need explicit trust; "" is passive content
 }
 
 // Resolver is the seam where package.yaml (include/requires/overlay) lands later.
@@ -45,13 +46,13 @@ func (Convention) Items(pkg Package) ([]Item, error) {
 		items = append(items, Item{Source: f, Dest: ".github/agents/" + filepath.Base(f)})
 	}
 	for _, f := range glob(pkg.Dir, "hooks", "*.json") {
-		items = append(items, Item{Source: f, Dest: ".github/hooks/" + filepath.Base(f)})
+		items = append(items, Item{Source: f, Dest: ".github/hooks/" + filepath.Base(f), Kind: "hooks"})
 	}
 	for _, f := range append(glob(pkg.Dir, "workflows", "*.yml"), glob(pkg.Dir, "workflows", "*.yaml")...) {
-		items = append(items, Item{Source: f, Dest: ".github/workflows/" + filepath.Base(f)})
+		items = append(items, Item{Source: f, Dest: ".github/workflows/" + filepath.Base(f), Kind: "workflows"})
 	}
 
-	tree := func(sub, destPrefix string) error {
+	tree := func(sub, destPrefix, kind string) error {
 		root := filepath.Join(pkg.Dir, sub)
 		if !fileExists(root) {
 			return nil
@@ -64,14 +65,14 @@ func (Convention) Items(pkg Package) ([]Item, error) {
 			if err != nil {
 				return err
 			}
-			items = append(items, Item{Source: p, Dest: path.Join(destPrefix, filepath.ToSlash(rel))})
+			items = append(items, Item{Source: p, Dest: path.Join(destPrefix, filepath.ToSlash(rel)), Kind: kind})
 			return nil
 		})
 	}
-	if err := tree("skills", ".github/skills"); err != nil {
+	if err := tree("skills", ".github/skills", ""); err != nil {
 		return nil, err
 	}
-	if err := tree("files", "."); err != nil {
+	if err := tree("files", ".", "files"); err != nil {
 		return nil, err
 	}
 

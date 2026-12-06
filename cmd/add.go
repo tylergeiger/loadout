@@ -156,6 +156,11 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 	if err != nil {
 		return err
 	}
+	owner := tap.Owner(t.Name)
+	trust, trusted := tap.Allowed(owner)
+	if !trusted {
+		return fmt.Errorf("tap owner %q is not trusted\nrun: loadout trust %s", owner, owner)
+	}
 	type resolved struct {
 		p     tap.Package
 		items []tap.Item
@@ -172,6 +177,9 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 		}
 		fillBases(t, st, p.ID(), items)
 		for _, it := range items {
+			if !trust.Allows(it.Kind) {
+				return fmt.Errorf("package %s contains %s items, which owner %q is not trusted for\nrun: loadout trust %s --allow-%s", p.ID(), it.Kind, owner, owner, it.Kind)
+			}
 			if strings.HasPrefix(it.Dest, ".github/prompts/") {
 				prompts++
 			}

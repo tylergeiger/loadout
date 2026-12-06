@@ -72,6 +72,9 @@ func Add(arg string) (*Tap, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := Allowed(Owner(name)); !ok {
+		return nil, fmt.Errorf("tap owner %q is not trusted\nrun: loadout trust %s   (add --allow-hooks / --allow-workflows / --allow-files as needed)", Owner(name), Owner(name))
+	}
 	cache, err := cacheDir()
 	if err != nil {
 		return nil, err

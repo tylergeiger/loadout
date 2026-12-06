@@ -40,3 +40,15 @@ func TestExpand(t *testing.T) {
 		t.Fatal("Expand with unknown dep: want error")
 	}
 }
+
+func TestTrustAllows(t *testing.T) {
+	tr := Trust{Hooks: true}
+	for kind, want := range map[string]bool{"": true, "hooks": true, "workflows": false, "files": false} {
+		if got := tr.Allows(kind); got != want {
+			t.Errorf("Allows(%q) = %v, want %v", kind, got, want)
+		}
+	}
+	if Owner("acme/tools") != "acme" {
+		t.Errorf("Owner = %q", Owner("acme/tools"))
+	}
+}
