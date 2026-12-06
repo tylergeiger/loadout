@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -91,6 +92,31 @@ func findPackage(arg string) (*tap.Tap, tap.Package, error) {
 	}
 }
 
+func promptToSkill(it tap.Item) (tap.Item, error) {
+	b, err := os.ReadFile(it.Source)
+	if err != nil {
+		return it, err
+	}
+	name := strings.TrimSuffix(filepath.Base(it.Source), ".prompt.md")
+	body, desc := string(b), ""
+	if strings.HasPrefix(body, "---\n") {
+		if i := strings.Index(body[4:], "\n---\n"); i >= 0 {
+			for _, line := range strings.Split(body[4:4+i], "\n") {
+				if v, ok := strings.CutPrefix(line, "description:"); ok {
+					desc = strings.TrimSpace(v)
+				}
+			}
+			body = strings.TrimLeft(body[4+i+5:], "\n")
+		}
+	}
+	content := "---\nname: " + name + "\ndescription: " + desc + "\n---\n\n" + body
+	return tap.Item{
+		Source:  it.Source,
+		Dest:    ".github/skills/" + name + "/SKILL.md",
+		Content: []byte(content),
+	}, nil
+}
+
 func runInstall(t *tap.Tap, pkg tap.Package) error {
 	pkgs, err := t.Expand(pkg)
 	if err != nil {
@@ -100,8 +126,12 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 	if err != nil {
 		return err
 	}
-	var plans []*install.Plan
-	todo := 0
+	type resolved struct {
+		p     tap.Package
+		items []tap.Item
+	}
+	var all []resolved
+	prompts := 0
 	for _, p := range pkgs {
 		items, err := tap.Convention{}.Items(p)
 		if err != nil {
@@ -110,7 +140,34 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 		if len(items) == 0 {
 			continue
 		}
-		plan, err := install.Build(p, t.Commit, items, root)
+		for _, it := range items {
+			if strings.HasPrefix(it.Dest, ".github/prompts/") {
+				prompts++
+			}
+		}
+		all = append(all, resolved{p, items})
+	}
+	if prompts > 0 && !addYes {
+		asSkills, err := ui.Confirm(fmt.Sprintf("Install %d prompts as skills instead?", prompts))
+		if err != nil {
+			return err
+		}
+		if asSkills {
+			for _, r := range all {
+				for i, it := range r.items {
+					if strings.HasPrefix(it.Dest, ".github/prompts/") {
+						if r.items[i], err = promptToSkill(it); err != nil {
+							return err
+						}
+					}
+				}
+			}
+		}
+	}
+	var plans []*install.Plan
+	todo := 0
+	for _, r := range all {
+		plan, err := install.Build(r.p, t.Commit, r.items, root)
 		if err != nil {
 			return err
 		}

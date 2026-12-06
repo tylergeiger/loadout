@@ -34,7 +34,7 @@ type Plan struct {
 func Build(pkg tap.Package, commit string, items []tap.Item, root string) (*Plan, error) {
 	p := &Plan{Package: pkg, Commit: commit}
 	for _, it := range items {
-		src, err := os.ReadFile(it.Source)
+		src, err := readItem(it)
 		if err != nil {
 			return nil, err
 		}
@@ -69,6 +69,13 @@ func (p *Plan) Paths() []string {
 		out = append(out, s.Item.Dest)
 	}
 	return out
+}
+
+func readItem(it tap.Item) ([]byte, error) {
+	if it.Content != nil {
+		return it.Content, nil
+	}
+	return os.ReadFile(it.Source)
 }
 
 func beginMark(pkg string) string { return "<!-- loadout:begin " + pkg + " -->" }

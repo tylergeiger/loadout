@@ -10,9 +10,10 @@ import (
 )
 
 type Item struct {
-	Source string
-	Dest   string
-	Append bool
+	Source  string
+	Dest    string
+	Append  bool
+	Content []byte // overrides Source when set
 }
 
 // Resolver is the seam where package.yaml (include/requires/overlay) lands later.
@@ -28,25 +29,25 @@ func (Convention) Items(pkg Package) ([]Item, error) {
 	for _, f := range glob(pkg.Dir, "instructions", "*.md") {
 		switch base := filepath.Base(f); {
 		case base == "copilot-instructions.md":
-			items = append(items, Item{f, ".github/copilot-instructions.md", true})
+			items = append(items, Item{Source: f, Dest: ".github/copilot-instructions.md", Append: true})
 		case strings.HasSuffix(base, ".instructions.md"):
-			items = append(items, Item{f, ".github/instructions/" + base, false})
+			items = append(items, Item{Source: f, Dest: ".github/instructions/" + base})
 		}
 	}
 	if f := filepath.Join(pkg.Dir, "agents-md", "AGENTS.md"); fileExists(f) {
-		items = append(items, Item{f, "AGENTS.md", true})
+		items = append(items, Item{Source: f, Dest: "AGENTS.md", Append: true})
 	}
 	for _, f := range glob(pkg.Dir, "prompts", "*.prompt.md") {
-		items = append(items, Item{f, ".github/prompts/" + filepath.Base(f), false})
+		items = append(items, Item{Source: f, Dest: ".github/prompts/" + filepath.Base(f)})
 	}
 	for _, f := range glob(pkg.Dir, "agents", "*.agent.md") {
-		items = append(items, Item{f, ".github/agents/" + filepath.Base(f), false})
+		items = append(items, Item{Source: f, Dest: ".github/agents/" + filepath.Base(f)})
 	}
 	for _, f := range glob(pkg.Dir, "hooks", "*.json") {
-		items = append(items, Item{f, ".github/hooks/" + filepath.Base(f), false})
+		items = append(items, Item{Source: f, Dest: ".github/hooks/" + filepath.Base(f)})
 	}
 	for _, f := range append(glob(pkg.Dir, "workflows", "*.yml"), glob(pkg.Dir, "workflows", "*.yaml")...) {
-		items = append(items, Item{f, ".github/workflows/" + filepath.Base(f), false})
+		items = append(items, Item{Source: f, Dest: ".github/workflows/" + filepath.Base(f)})
 	}
 
 	tree := func(sub, destPrefix string) error {
@@ -62,7 +63,7 @@ func (Convention) Items(pkg Package) ([]Item, error) {
 			if err != nil {
 				return err
 			}
-			items = append(items, Item{p, path.Join(destPrefix, filepath.ToSlash(rel)), false})
+			items = append(items, Item{Source: p, Dest: path.Join(destPrefix, filepath.ToSlash(rel))})
 			return nil
 		})
 	}

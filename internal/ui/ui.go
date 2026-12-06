@@ -1,15 +1,25 @@
 package ui
 
-import "github.com/charmbracelet/huh"
+import (
+	"os"
+
+	"github.com/charmbracelet/huh"
+)
+
+func run(f huh.Field) error {
+	return huh.NewForm(huh.NewGroup(f)).
+		WithAccessible(os.Getenv("ACCESSIBLE") != "").
+		Run()
+}
 
 func Confirm(title string) (bool, error) {
 	ok := true
-	err := huh.NewConfirm().Title(title).Value(&ok).Run()
+	err := run(huh.NewConfirm().Title(title).Value(&ok))
 	return ok, err
 }
 
 func Pick(title string, options []string) (string, error) {
 	var v string
-	err := huh.NewSelect[string]().Title(title).Options(huh.NewOptions(options...)...).Value(&v).Run()
+	err := run(huh.NewSelect[string]().Title(title).Options(huh.NewOptions(options...)...).Value(&v))
 	return v, err
 }

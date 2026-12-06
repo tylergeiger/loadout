@@ -13,7 +13,7 @@ func Apply(p *Plan, root string) (int, error) {
 		if s.Action == Skip {
 			continue
 		}
-		src, err := os.ReadFile(s.Item.Source)
+		src, err := readItem(s.Item)
 		if err != nil {
 			return n, err
 		}
