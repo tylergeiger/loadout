@@ -65,7 +65,7 @@ func TestBuildAndApply(t *testing.T) {
 	check(actions(), Create, Create)
 
 	p, _ := Build(pkg, "abc", items, root)
-	if n, _, err := Apply(p, root); err != nil || n != 2 {
+	if n, err := Apply(p, root); err != nil || n != 2 {
 		t.Fatalf("apply: n=%d err=%v", n, err)
 	}
 	check(actions(), Skip, Skip)
@@ -109,12 +109,11 @@ func TestMerge(t *testing.T) {
 	}
 
 	p := build([]byte("up\nb\nc\n"), []byte("a\nb\nc\nlocal\n"))
-	if p.Steps[0].Action != Merge {
-		t.Fatalf("both changed: got %s, want merge", p.Steps[0].Action)
+	if p.Steps[0].Action != Merge || p.Steps[0].Conflicts != 0 {
+		t.Fatalf("both changed: got %s (%d conflicts), want clean merge", p.Steps[0].Action, p.Steps[0].Conflicts)
 	}
-	n, conflicts, err := Apply(p, root)
-	if err != nil || n != 1 || len(conflicts) != 0 {
-		t.Fatalf("clean merge: n=%d conflicts=%v err=%v", n, conflicts, err)
+	if n, err := Apply(p, root); err != nil || n != 1 {
+		t.Fatalf("clean merge: n=%d err=%v", n, err)
 	}
 	got, _ := os.ReadFile(dest)
 	if string(got) != "up\nb\nc\nlocal\n" {
@@ -122,9 +121,11 @@ func TestMerge(t *testing.T) {
 	}
 
 	p = build([]byte("a\nb\nup\n"), []byte("a\nb\nlocal\n"))
-	_, conflicts, err = Apply(p, root)
-	if err != nil || len(conflicts) != 1 {
-		t.Fatalf("conflicting merge: conflicts=%v err=%v", conflicts, err)
+	if p.Steps[0].Conflicts != 1 {
+		t.Fatalf("conflicting merge: %d conflicts in plan, want 1", p.Steps[0].Conflicts)
+	}
+	if _, err := Apply(p, root); err != nil {
+		t.Fatal(err)
 	}
 	got, _ = os.ReadFile(dest)
 	if !strings.Contains(string(got), "<<<<<<< local") || !strings.Contains(string(got), ">>>>>>> tap") {

@@ -22,8 +22,10 @@ const (
 )
 
 type Step struct {
-	Item   tap.Item
-	Action Action
+	Item      tap.Item
+	Action    Action
+	Out       []byte // exact bytes Apply writes (nil for skip)
+	Conflicts int
 }
 
 type Plan struct {
@@ -44,26 +46,33 @@ func Build(pkg tap.Package, commit string, items []tap.Item, root string) (*Plan
 		if err != nil && !missing {
 			return nil, err
 		}
-		var action Action
+		step := Step{Item: it}
 		switch {
+		case missing && it.Append:
+			step.Action, step.Out = Create, []byte(upsertBlock("", pkg.ID(), string(src)))
 		case missing:
-			action = Create
+			step.Action, step.Out = Create, src
 		case it.Append:
-			if upsertBlock(string(cur), pkg.ID(), string(src)) == string(cur) {
-				action = Skip
+			merged := upsertBlock(string(cur), pkg.ID(), string(src))
+			if merged == string(cur) {
+				step.Action = Skip
 			} else {
-				action = Append
+				step.Action, step.Out = Append, []byte(merged)
 			}
 		case bytes.Equal(cur, src):
-			action = Skip
+			step.Action = Skip
 		case it.Base != nil && bytes.Equal(src, it.Base):
-			action = Skip // upstream unchanged; keep local edits
+			step.Action = Skip // upstream unchanged; keep local edits
 		case it.Base != nil && !bytes.Equal(cur, it.Base):
-			action = Merge // both sides changed
+			merged, conflicts, err := merge3(cur, it.Base, src)
+			if err != nil {
+				return nil, err
+			}
+			step.Action, step.Out, step.Conflicts = Merge, merged, conflicts
 		default:
-			action = Overwrite
+			step.Action, step.Out = Overwrite, src
 		}
-		p.Steps = append(p.Steps, Step{it, action})
+		p.Steps = append(p.Steps, step)
 	}
 	return p, nil
 }

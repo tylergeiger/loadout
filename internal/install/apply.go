@@ -3,56 +3,27 @@ package install
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 )
 
-// Apply writes the plan. Returns files written and dests left with conflict markers.
-func Apply(p *Plan, root string) (int, []string, error) {
+func Apply(p *Plan, root string) (int, error) {
 	n := 0
-	var conflicted []string
 	for _, s := range p.Steps {
 		if s.Action == Skip {
 			continue
 		}
-		src, err := readItem(s.Item)
-		if err != nil {
-			return n, conflicted, err
-		}
 		dest := filepath.Join(root, filepath.FromSlash(s.Item.Dest))
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			return n, conflicted, err
+			return n, err
 		}
-		out := src
-		switch {
-		case s.Item.Append:
-			cur, err := os.ReadFile(dest)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return n, conflicted, err
-			}
-			out = []byte(upsertBlock(string(cur), p.Package.ID(), string(src)))
-		case s.Action == Merge:
-			cur, err := os.ReadFile(dest)
-			if err != nil {
-				return n, conflicted, err
-			}
-			merged, conflicts, err := merge3(cur, s.Item.Base, src)
-			if err != nil {
-				return n, conflicted, err
-			}
-			out = merged
-			if conflicts > 0 {
-				conflicted = append(conflicted, s.Item.Dest)
-			}
-		}
-		if err := os.WriteFile(dest, out, 0o644); err != nil {
-			return n, conflicted, err
+		if err := os.WriteFile(dest, s.Out, 0o644); err != nil {
+			return n, err
 		}
 		n++
 	}
-	return n, conflicted, nil
+	return n, nil
 }
 
 // merge3 runs `git merge-file` on local/base/tap. Nonzero conflict count means

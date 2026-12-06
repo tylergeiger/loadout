@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/term"
 
 	"github.com/spf13/cobra"
 	"github.com/tylergeiger/loadout/internal/install"
@@ -208,12 +211,18 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 	if len(short) > 7 {
 		short = short[:7]
 	}
+	var changes []install.Step
 	for _, plan := range plans {
 		fmt.Printf("install plan: %s @ %s\n", plan.Package.ID(), short)
 		for _, s := range plan.Steps {
-			fmt.Printf("  %-9s %s\n", s.Action, s.Item.Dest)
+			note := ""
+			if s.Conflicts > 0 {
+				note = fmt.Sprintf("  (%d conflicts)", s.Conflicts)
+			}
+			fmt.Printf("  %-9s %s%s\n", s.Action, s.Item.Dest, note)
 			if s.Action != install.Skip {
 				todo++
+				changes = append(changes, s)
 			}
 		}
 	}
@@ -230,31 +239,73 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 		return record()
 	}
 	if !addYes {
-		ok, err := ui.Confirm(fmt.Sprintf("Write %d files?", todo))
-		if err != nil {
-			return err
-		}
-		if !ok {
-			fmt.Println("aborted")
-			return nil
+		apply := fmt.Sprintf("apply (%d files)", todo)
+		for {
+			opts := []string{apply}
+			for _, s := range changes {
+				opts = append(opts, "diff: "+s.Item.Dest)
+			}
+			opts = append(opts, "abort")
+			pick, err := ui.Pick("Review plan", opts)
+			if err != nil {
+				return err
+			}
+			if pick == apply {
+				break
+			}
+			if pick == "abort" {
+				fmt.Println("aborted")
+				return nil
+			}
+			for _, s := range changes {
+				if "diff: "+s.Item.Dest == pick {
+					if err := showDiff(root, s); err != nil {
+						return err
+					}
+					break
+				}
+			}
 		}
 	}
 	n := 0
-	var conflicted []string
 	for _, plan := range plans {
-		written, conflicts, err := install.Apply(plan, root)
+		written, err := install.Apply(plan, root)
 		if err != nil {
 			return err
 		}
 		n += written
-		conflicted = append(conflicted, conflicts...)
 	}
 	if err := record(); err != nil {
 		return err
 	}
 	fmt.Printf("installed %s (%d files)\n", pkg.ID(), n)
-	for _, c := range conflicted {
-		fmt.Printf("conflict: %s (resolve the <<<<<<< markers)\n", c)
+	for _, s := range changes {
+		if s.Conflicts > 0 {
+			fmt.Printf("conflict: %s (resolve the <<<<<<< markers)\n", s.Item.Dest)
+		}
 	}
+	return nil
+}
+
+func showDiff(root string, s install.Step) error {
+	dir, err := os.MkdirTemp("", "loadout-diff-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	cur, _ := os.ReadFile(filepath.Join(root, filepath.FromSlash(s.Item.Dest)))
+	for name, b := range map[string][]byte{"local": cur, "tap": s.Out} {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			return err
+		}
+	}
+	color := "never"
+	if term.IsTerminal(int(os.Stdout.Fd())) {
+		color = "always"
+	}
+	c := exec.Command("git", "-c", "core.pager=cat", "diff", "--no-index", "--color="+color, "local", "tap")
+	c.Dir = dir
+	out, _ := c.CombinedOutput() // exit 1 just means the files differ
+	fmt.Printf("\n%s %s\n%s\n", s.Action, s.Item.Dest, out)
 	return nil
 }
