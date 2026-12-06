@@ -26,11 +26,11 @@ type Package struct {
 func (p Package) ID() string { return p.Tap + "/" + p.Name }
 
 func cacheDir() (string, error) {
-	home, err := os.UserHomeDir()
+	base, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".cache", "loadout"), nil
+	return filepath.Join(base, "loadout"), nil
 }
 
 func git(dir string, args ...string) (string, error) {
@@ -85,7 +85,8 @@ func Add(arg string) (*Tap, error) {
 		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 			return nil, err
 		}
-		if _, err := git(filepath.Dir(dir), "clone", url, dir); err != nil {
+		// pin LF so tap content hashes/merges identically on Windows
+		if _, err := git(filepath.Dir(dir), "clone", "-c", "core.autocrlf=false", url, dir); err != nil {
 			return nil, fmt.Errorf("%w\nhint: for private repos, run `gh auth login` or set up SSH keys", err)
 		}
 	}
