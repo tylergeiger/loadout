@@ -14,6 +14,7 @@ type Item struct {
 	Dest    string
 	Append  bool
 	Content []byte // overrides Source when set
+	Base    []byte // content at the last-installed commit; enables 3-way merge
 }
 
 // Resolver is the seam where package.yaml (include/requires/overlay) lands later.

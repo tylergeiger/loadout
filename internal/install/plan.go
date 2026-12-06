@@ -17,6 +17,7 @@ const (
 	Create    Action = "create"
 	Skip      Action = "skip"
 	Append    Action = "append"
+	Merge     Action = "merge"
 	Overwrite Action = "overwrite"
 )
 
@@ -55,6 +56,10 @@ func Build(pkg tap.Package, commit string, items []tap.Item, root string) (*Plan
 			}
 		case bytes.Equal(cur, src):
 			action = Skip
+		case it.Base != nil && bytes.Equal(src, it.Base):
+			action = Skip // upstream unchanged; keep local edits
+		case it.Base != nil && !bytes.Equal(cur, it.Base):
+			action = Merge // both sides changed
 		default:
 			action = Overwrite
 		}

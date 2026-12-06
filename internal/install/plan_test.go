@@ -65,7 +65,7 @@ func TestBuildAndApply(t *testing.T) {
 	check(actions(), Create, Create)
 
 	p, _ := Build(pkg, "abc", items, root)
-	if n, err := Apply(p, root); err != nil || n != 2 {
+	if n, _, err := Apply(p, root); err != nil || n != 2 {
 		t.Fatalf("apply: n=%d err=%v", n, err)
 	}
 	check(actions(), Skip, Skip)
@@ -81,5 +81,53 @@ func TestBuildAndApply(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(root, ".github/copilot-instructions.md"))
 	if string(got) != "<!-- loadout:begin o/t/p -->\nnew rules\n<!-- loadout:end o/t/p -->\n" {
 		t.Fatalf("append result:\n%q", got)
+	}
+}
+
+func TestMerge(t *testing.T) {
+	src, root := t.TempDir(), t.TempDir()
+	base := []byte("a\nb\nc\n")
+	f := filepath.Join(src, "f.md")
+	pkg := tap.Package{Tap: "o/t", Name: "p", Dir: src}
+	dest := filepath.Join(root, "f.md")
+
+	build := func(upstream, local []byte) *Plan {
+		os.WriteFile(f, upstream, 0o644)
+		os.WriteFile(dest, local, 0o644)
+		p, err := Build(pkg, "abc", []tap.Item{{Source: f, Dest: "f.md", Base: base}}, root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	if p := build([]byte("a\nb\nc\n"), []byte("a\nb\nc\nlocal\n")); p.Steps[0].Action != Skip {
+		t.Fatalf("only local changed: got %s, want skip", p.Steps[0].Action)
+	}
+	if p := build([]byte("up\nb\nc\n"), base); p.Steps[0].Action != Overwrite {
+		t.Fatalf("only upstream changed: got %s, want overwrite", p.Steps[0].Action)
+	}
+
+	p := build([]byte("up\nb\nc\n"), []byte("a\nb\nc\nlocal\n"))
+	if p.Steps[0].Action != Merge {
+		t.Fatalf("both changed: got %s, want merge", p.Steps[0].Action)
+	}
+	n, conflicts, err := Apply(p, root)
+	if err != nil || n != 1 || len(conflicts) != 0 {
+		t.Fatalf("clean merge: n=%d conflicts=%v err=%v", n, conflicts, err)
+	}
+	got, _ := os.ReadFile(dest)
+	if string(got) != "up\nb\nc\nlocal\n" {
+		t.Fatalf("merged = %q", got)
+	}
+
+	p = build([]byte("a\nb\nup\n"), []byte("a\nb\nlocal\n"))
+	_, conflicts, err = Apply(p, root)
+	if err != nil || len(conflicts) != 1 {
+		t.Fatalf("conflicting merge: conflicts=%v err=%v", conflicts, err)
+	}
+	got, _ = os.ReadFile(dest)
+	if !strings.Contains(string(got), "<<<<<<< local") || !strings.Contains(string(got), ">>>>>>> tap") {
+		t.Fatalf("no conflict markers:\n%s", got)
 	}
 }

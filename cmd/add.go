@@ -98,6 +98,18 @@ func promptToSkill(it tap.Item) (tap.Item, error) {
 		return it, err
 	}
 	name := strings.TrimSuffix(filepath.Base(it.Source), ".prompt.md")
+	out := tap.Item{
+		Source:  it.Source,
+		Dest:    ".github/skills/" + name + "/SKILL.md",
+		Content: convertPrompt(name, b),
+	}
+	if it.Base != nil {
+		out.Base = convertPrompt(name, it.Base)
+	}
+	return out, nil
+}
+
+func convertPrompt(name string, b []byte) []byte {
 	body, desc := string(b), ""
 	if strings.HasPrefix(body, "---\n") {
 		if i := strings.Index(body[4:], "\n---\n"); i >= 0 {
@@ -109,12 +121,23 @@ func promptToSkill(it tap.Item) (tap.Item, error) {
 			body = strings.TrimLeft(body[4+i+5:], "\n")
 		}
 	}
-	content := "---\nname: " + name + "\ndescription: " + desc + "\n---\n\n" + body
-	return tap.Item{
-		Source:  it.Source,
-		Dest:    ".github/skills/" + name + "/SKILL.md",
-		Content: []byte(content),
-	}, nil
+	return []byte("---\nname: " + name + "\ndescription: " + desc + "\n---\n\n" + body)
+}
+
+func fillBases(t *tap.Tap, st *install.State, pkgID string, items []tap.Item) {
+	ps, ok := st.Packages[pkgID]
+	if !ok || ps.Commit == "" {
+		return
+	}
+	for i, it := range items {
+		rel, err := filepath.Rel(t.Dir, it.Source)
+		if err != nil {
+			continue
+		}
+		if b, err := t.Show(ps.Commit, filepath.ToSlash(rel)); err == nil {
+			items[i].Base = b
+		}
+	}
 }
 
 func runInstall(t *tap.Tap, pkg tap.Package) error {
@@ -123,6 +146,10 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 		return err
 	}
 	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	st, err := install.LoadState(root)
 	if err != nil {
 		return err
 	}
@@ -140,6 +167,7 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 		if len(items) == 0 {
 			continue
 		}
+		fillBases(t, st, p.ID(), items)
 		for _, it := range items {
 			if strings.HasPrefix(it.Dest, ".github/prompts/") {
 				prompts++
@@ -212,16 +240,21 @@ func runInstall(t *tap.Tap, pkg tap.Package) error {
 		}
 	}
 	n := 0
+	var conflicted []string
 	for _, plan := range plans {
-		written, err := install.Apply(plan, root)
+		written, conflicts, err := install.Apply(plan, root)
 		if err != nil {
 			return err
 		}
 		n += written
+		conflicted = append(conflicted, conflicts...)
 	}
 	if err := record(); err != nil {
 		return err
 	}
 	fmt.Printf("installed %s (%d files)\n", pkg.ID(), n)
+	for _, c := range conflicted {
+		fmt.Printf("conflict: %s (resolve the <<<<<<< markers)\n", c)
+	}
 	return nil
 }

@@ -123,6 +123,12 @@ func (t *Tap) describe() error {
 	return nil
 }
 
+func (t *Tap) Show(commit, path string) ([]byte, error) {
+	c := exec.Command("git", "show", commit+":"+path)
+	c.Dir = t.Dir
+	return c.Output()
+}
+
 func Installed() ([]*Tap, error) {
 	cache, err := cacheDir()
 	if err != nil {
